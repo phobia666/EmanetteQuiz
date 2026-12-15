@@ -76,29 +76,3 @@ export function Contact() {
     </div>
   );
 }
-
-export function Login() {
-  return (
-    <div className="min-h-[100dvh] flex flex-col relative overflow-hidden">
-      <Navbar />
-      <main className="flex-1 flex items-center justify-center p-6 relative z-10">
-        <div className="bg-white rounded-[20px] p-8 max-w-sm w-full text-center shadow-xl border border-slate-100">
-          <h1 className="text-3xl font-light text-[#0E201A] mb-4">
-            Host <span className="font-bold wavy-underline">Login</span>
-          </h1>
-          <p className="text-[#3F534D] text-sm mb-6">
-            Host portal access is managed via the admin dashboard.
-          </p>
-          <Link
-            to="/"
-            className="inline-block bg-[#0B7C68] text-white px-6 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#096655] transition-colors"
-          >
-            Back to Home
-          </Link>
-        </div>
-      </main>
-      <PolyDecoration />
-    </div>
-  );
-}
-

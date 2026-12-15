@@ -9,6 +9,15 @@ CREATE TABLE IF NOT EXISTS quizzes (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS categories (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  quiz_id INT NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  position INT NOT NULL,
+  UNIQUE KEY uniq_quiz_category_position (quiz_id, position),
+  FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+);
+
 -- correct_answer JSON:
 --   single/truefalse -> [optionId]
 --   multiple         -> [optionId, optionId, ...]
@@ -16,13 +25,16 @@ CREATE TABLE IF NOT EXISTS quizzes (
 CREATE TABLE IF NOT EXISTS questions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   quiz_id INT NOT NULL,
+  category_id INT NULL,
   text TEXT NOT NULL,
   type ENUM('single','multiple','truefalse','text') NOT NULL DEFAULT 'single',
   points INT NOT NULL DEFAULT 10,
   time_limit INT NULL,
   position INT NOT NULL,
+  category_position INT NULL,
   correct_answer JSON NOT NULL,
-  FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+  FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE,
+  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS options (

@@ -37,7 +37,10 @@ export default function Play() {
   }, [state.phase, state.question?.id, state.currentAnswer]);
 
   // Fullscreen mid-quiz and safety protections
-  const isQuizActive = state.phase === 'question' || state.phase === 'result';
+  const isQuizActive =
+    state.phase === 'category_transition' ||
+    state.phase === 'question' ||
+    state.phase === 'result';
 
   useEffect(() => {
     if (!isQuizActive) return;
@@ -110,6 +113,13 @@ export default function Play() {
     state.phase === 'countdown' ? state.countdown?.startsAt : null,
     state.phase === 'countdown' ? state.countdown?.offset : 0,
     5
+  );
+
+  // 2b. Category transition timer (endsAt)
+  const transitionTimer = useCountdown(
+    state.phase === 'category_transition' ? state.categoryTransition?.endsAt : null,
+    state.phase === 'category_transition' ? state.categoryTransition?.offset : 0,
+    state.categoryTransition?.durationSec || 8
   );
 
   // 3. Result phase auto-advance timer (nextAt)
@@ -259,6 +269,96 @@ export default function Play() {
   }
 
   // ----------------------------------------------------
+  // Screen 3b: Category Transition Screen (Nav hidden, full screen)
+  // ----------------------------------------------------
+  if (state.phase === 'category_transition') {
+    const ct = state.categoryTransition;
+    const cat = ct?.category || state.category;
+    const catNum = String(cat?.position || 1).padStart(2, '0');
+    const radius = 56;
+    const circumference = 2 * Math.PI * radius;
+    const progress = transitionTimer.progressRatio;
+    const strokeDashoffset = circumference * (1 - progress);
+
+    return (
+      <div
+        className="min-h-[100dvh] flex flex-col justify-between p-4 sm:p-8 relative overflow-hidden select-none"
+        style={{ WebkitTouchCallout: 'none' }}
+      >
+        {/* Floating return to fullscreen pill if user left fullscreen */}
+        {!fullscreen.isFullscreen && (
+          <button
+            type="button"
+            onClick={fullscreen.enter}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#0B7C68] hover:bg-[#096655] text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 cursor-pointer transition-transform hover:scale-105"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+            <span>Tap to return to full screen</span>
+          </button>
+        )}
+
+        <div className="h-4" />
+
+        <main className="max-w-3xl w-full mx-auto my-auto relative z-10 text-center animate-fade-in-up">
+          <div className="bg-white/95 backdrop-blur-sm rounded-[24px] shadow-[0_20px_50px_rgba(11,124,104,0.08)] border border-slate-100 p-7 sm:p-12 space-y-6">
+            <div className="inline-flex items-center gap-2 bg-[#E3F3ED] text-[#0B7C68] px-4 py-1.5 rounded-full text-xs font-extrabold tracking-widest uppercase">
+              UP NEXT
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-sm sm:text-base font-bold tracking-[0.2em] text-[#0F9579] uppercase">
+                CATEGORY {catNum}
+              </p>
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[#0E201A] leading-tight">
+                {cat?.title || 'Next Round'}
+              </h1>
+              <p className="text-sm sm:text-base text-[#3F534D] pt-1">
+                Get ready for the next round.
+              </p>
+            </div>
+
+            {/* Animated Countdown Ring synced to server endsAt */}
+            <div className="pt-2 flex flex-col items-center">
+              <div className="relative w-32 h-32 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full bg-[#F8FAF9] shadow-inner" />
+                <svg className="w-full h-full -rotate-90 transform relative z-10" viewBox="0 0 132 132">
+                  <circle
+                    cx="66"
+                    cy="66"
+                    r={radius}
+                    className="stroke-[#C9DAD4]/50"
+                    strokeWidth="8"
+                    fill="none"
+                  />
+                  <circle
+                    cx="66"
+                    cy="66"
+                    r={radius}
+                    className="stroke-[#26BA9A] transition-all duration-150 ease-linear"
+                    strokeWidth="8"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={strokeDashoffset}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </svg>
+                <span className="absolute z-20 text-4xl font-extrabold text-[#0F9579]">
+                  {Math.max(0, transitionTimer.secondsDisplay)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <div className="h-4" />
+        <PolyDecoration />
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------
   // Screen 4: Question Phase (Nav hidden, full screen)
   // ----------------------------------------------------
   if (state.phase === 'question') {
@@ -313,16 +413,19 @@ export default function Play() {
               </span>
             </div>
 
-            {/* Row of {total} progress segments */}
+            {/* Row of progress segments (per-category if categorized, else total) */}
             <div className="flex items-center gap-1.5 w-48 sm:w-64">
-              {Array.from({ length: totalCount }).map((_, i) => (
-                <div
-                  key={i}
-                  className={`h-1.5 flex-1 rounded-full transition-colors ${
-                    i <= currentIndex ? 'bg-[#0B7C68]' : 'bg-[#C9DAD4]'
-                  }`}
-                />
-              ))}
+              {Array.from({ length: q?.categoryTotal || totalCount }).map((_, i) => {
+                const activeIdx = q?.categoryPosition ? q.categoryPosition - 1 : currentIndex;
+                return (
+                  <div
+                    key={i}
+                    className={`h-1.5 flex-1 rounded-full transition-colors ${
+                      i <= activeIdx ? 'bg-[#0B7C68]' : 'bg-[#C9DAD4]'
+                    }`}
+                  />
+                );
+              })}
             </div>
           </div>
 
@@ -364,8 +467,13 @@ export default function Play() {
         {/* Main Question Card & Options */}
         <div className="max-w-4xl w-full mx-auto my-auto py-6 relative z-10 space-y-6">
           <div className="bg-white rounded-[20px] shadow-[0_15px_35px_rgba(0,0,0,0.06)] border border-slate-100/80 p-6 sm:p-10">
-            {/* Tags: Type & Marks */}
-            <div className="flex items-center gap-2.5 mb-4">
+            {/* Tags: Category, Type & Marks */}
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {q?.category && (
+                <span className="bg-[#0B7C68] text-white text-xs font-semibold px-3 py-1 rounded-full">
+                  Category {String(q.category.position).padStart(2, '0')}
+                </span>
+              )}
               <span className="bg-[#E3F3ED] text-[#0B7C68] text-xs font-semibold px-3 py-1 rounded-full">
                 {typeLabel}
               </span>

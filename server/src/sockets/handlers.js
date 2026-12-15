@@ -1,4 +1,9 @@
 import * as engine from '../services/sessionEngine.js';
+import {
+  bindAdminSocket,
+  assertActiveAdminSocket,
+  handleAdminSocketDisconnect,
+} from '../services/adminAuth.js';
 
 // wraps a handler so errors go back through the ack callback
 const handle = (fn) => async (...args) => {
@@ -24,10 +29,18 @@ export function registerSockets(io) {
       return { playerId: p.id, state: engine.snapshot(code, p.id) };
     }));
 
-    socket.on('admin:join', handle(async ({ code, adminKey }) => {
-      if (adminKey !== process.env.ADMIN_KEY) throw new Error('Wrong admin key');
+    socket.on('admin:join', handle(async ({ code }) => {
+      const session = bindAdminSocket(
+        socket.handshake.headers.cookie,
+        socket.id,
+        io
+      );
       code = String(code).toUpperCase();
-      socket.data = { code, role: 'admin' };
+      socket.data = {
+        code,
+        role: 'admin',
+        adminSessionId: session.sessionId,
+      };
       socket.join(`s:${code}`);
       socket.join(`a:${code}`);
       engine.emitLobby(code);
@@ -41,11 +54,19 @@ export function registerSockets(io) {
     }));
 
     const adminOnly = (fn) => handle(async () => {
-      if (socket.data?.role !== 'admin') throw new Error('Admins only');
+      assertActiveAdminSocket(socket);
       await fn(socket.data.code);
     });
     socket.on('admin:start', adminOnly(engine.start));
     socket.on('admin:next', adminOnly(engine.next));
+    socket.on('admin:skipTransition', adminOnly(engine.next));
     socket.on('admin:endQuestion', adminOnly(engine.endNow));
+    socket.on('admin:endQuiz', adminOnly(engine.endQuiz));
+
+    socket.on('disconnect', () => {
+      if (socket.data?.role === 'admin') {
+        handleAdminSocketDisconnect(socket.id);
+      }
+    });
   });
 }

@@ -26,6 +26,11 @@ export async function createSession(quizId) {
   const [[quiz]] = await pool.query('SELECT * FROM quizzes WHERE id = ?', [quizId]);
   if (!quiz) throw new Error('Quiz not found');
 
+  const [cats] = await pool.query(
+    'SELECT id, title, position FROM categories WHERE quiz_id = ? ORDER BY position',
+    [quizId]
+  );
+
   const [qs] = await pool.query(
     'SELECT * FROM questions WHERE quiz_id = ? ORDER BY position',
     [quizId]
@@ -37,20 +42,43 @@ export async function createSession(quizId) {
     [qs.map((q) => q.id)]
   );
 
-  const questions = qs.map((q) => ({
-    id: q.id,
-    text: q.text,
-    type: q.type,
-    points: q.points,
-    limitSec: q.time_limit || quiz.time_per_question,
-    correct:
-      typeof q.correct_answer === 'string'
-        ? JSON.parse(q.correct_answer)
-        : q.correct_answer,
-    options: opts
-      .filter((o) => o.question_id === q.id)
-      .map((o) => ({ id: o.id, label: o.label })),
-  }));
+  const catMap = new Map(cats.map((c) => [c.id, c]));
+  const catCounts = new Map();
+  for (const q of qs) {
+    if (q.category_id) {
+      catCounts.set(q.category_id, (catCounts.get(q.category_id) || 0) + 1);
+    }
+  }
+
+  const totalCategories = cats.length;
+
+  const questions = qs.map((q) => {
+    const cat = q.category_id ? catMap.get(q.category_id) : null;
+    return {
+      id: q.id,
+      text: q.text,
+      type: q.type,
+      points: q.points,
+      limitSec: q.time_limit || quiz.time_per_question,
+      category: cat
+        ? {
+            id: cat.id,
+            title: cat.title,
+            position: cat.position,
+            totalCategories,
+          }
+        : null,
+      categoryPosition: q.category_position ?? null,
+      categoryTotal: cat ? catCounts.get(cat.id) ?? null : null,
+      correct:
+        typeof q.correct_answer === 'string'
+          ? JSON.parse(q.correct_answer)
+          : q.correct_answer,
+      options: opts
+        .filter((o) => o.question_id === q.id)
+        .map((o) => ({ id: o.id, label: o.label })),
+    };
+  });
 
   const code = makeCode();
   const [r] = await pool.query(
@@ -59,6 +87,9 @@ export async function createSession(quizId) {
   );
 
   const autoAdvanceSeconds = Number(process.env.AUTO_ADVANCE_SECONDS || 0);
+  const categoryTransitionSeconds = Number(
+    process.env.CATEGORY_TRANSITION_SECONDS || 8
+  );
 
   sessions.set(code, {
     id: r.insertId,
@@ -69,16 +100,21 @@ export async function createSession(quizId) {
       instructions: quiz.instructions,
       timePerQuestion: quiz.time_per_question,
       totalQuestions: questions.length,
+      totalCategories,
       maxPoints: questions.reduce((sum, q) => sum + q.points, 0),
     },
     questions,
     index: -1,
+    pendingQuestionIndex: null,
+    currentCategory: null,
     phase: 'lobby',
     startsAt: null,
     startedAt: null,
     endsAt: null,
+    transitionEndsAt: null,
     nextAt: null,
     autoAdvanceSeconds,
+    categoryTransitionSeconds,
     timer: null,
     autoTimer: null,
     players: new Map(), // playerId -> { id, name, participantId, contact, total, timeMs, last }
@@ -104,6 +140,7 @@ export async function getSessionInfo(code) {
       status: s.phase,
       title: s.quiz.title,
       totalQuestions: s.quiz.totalQuestions,
+      totalCategories: s.quiz.totalCategories ?? 0,
       timePerQuestion: s.quiz.timePerQuestion,
       marksPerCorrect,
       autoAdvanceSeconds: s.autoAdvanceSeconds ?? defaultAutoAdvance,
@@ -121,6 +158,10 @@ export async function getSessionInfo(code) {
     'SELECT points FROM questions WHERE quiz_id = ?',
     [session.quiz_id]
   );
+  const [cats] = await pool.query(
+    'SELECT COUNT(*) AS cnt FROM categories WHERE quiz_id = ?',
+    [session.quiz_id]
+  );
   const pointsList = questions.map((q) => q.points);
   const allSame = pointsList.length > 0 && pointsList.every((p) => p === pointsList[0]);
   const marksPerCorrect = allSame ? (pointsList[0] ?? null) : null;
@@ -130,6 +171,7 @@ export async function getSessionInfo(code) {
     status: session.status,
     title: quiz.title,
     totalQuestions: questions.length,
+    totalCategories: cats[0]?.cnt ?? 0,
     timePerQuestion: quiz.time_per_question,
     marksPerCorrect,
     autoAdvanceSeconds: defaultAutoAdvance,
@@ -146,8 +188,22 @@ function publicQuestion(s) {
     text: q.text,
     type: q.type,
     points: q.points,
+    category: q.category,
+    categoryPosition: q.categoryPosition,
+    categoryTotal: q.categoryTotal,
     options: q.options, // NO correct answer here
     endsAt: s.endsAt,
+    serverNow: Date.now(),
+  };
+}
+
+function transitionPayload(s) {
+  return {
+    category: s.currentCategory,
+    questionIndex: s.pendingQuestionIndex,
+    totalQuestions: s.questions.length,
+    endsAt: s.transitionEndsAt,
+    durationSec: s.categoryTransitionSeconds,
     serverNow: Date.now(),
   };
 }
@@ -167,6 +223,9 @@ export function snapshot(code, playerId) {
     phase: s.phase,
     quiz: s.quiz,
     playerCount: s.players.size,
+    category:
+      s.currentCategory ||
+      (s.index >= 0 ? s.questions[s.index]?.category ?? null : null),
   };
 
   if (s.phase === 'countdown') {
@@ -179,12 +238,20 @@ export function snapshot(code, playerId) {
     };
   }
 
+  if (s.phase === 'category_transition') {
+    return {
+      ...base,
+      categoryTransition: transitionPayload(s),
+    };
+  }
+
   if (s.phase === 'question') {
     const current = s.currentAnswers?.get(playerId);
     return {
       ...base,
       question: publicQuestion(s),
       answered: !!current,
+      answeredCount: s.currentAnswers?.size ?? 0,
       currentAnswer: current ? current.answer : null,
     };
   }
@@ -197,6 +264,14 @@ export function snapshot(code, playerId) {
   }
 
   return base; // lobby / finished
+}
+
+export function getLatestActiveSessionCode() {
+  let latest = null;
+  for (const s of sessions.values()) {
+    latest = s.code;
+  }
+  return latest;
 }
 
 /* ---------- players ---------- */
@@ -220,7 +295,7 @@ export async function joinPlayer(code, detailsOrName, maybePlayerId) {
 
   const trimmedPid = String(participantId || '').trim();
 
-  // B2: If participant ID already exists in this session, treat as rejoin and return same player in ANY phase
+  // If participant ID already exists in this session, treat as rejoin and return same player in ANY phase
   if (trimmedPid) {
     const existing = [...s.players.values()].find(
       (p) => p.participantId && p.participantId.toLowerCase() === trimmedPid.toLowerCase()
@@ -267,7 +342,6 @@ export function emitLobby(code) {
     count: s.players.size,
     players: [...s.players.values()].map((p) => p.name),
   });
-  // B7: Broadcast lobby:count {count} to everyone in the session
   io.to(`s:${s.code}`).emit('lobby:count', {
     count: s.players.size,
   });
@@ -284,7 +358,6 @@ export async function start(code) {
     [s.id]
   );
 
-  // B7. Countdown phase: admin:start sets phase "countdown" for COUNTDOWN_SECONDS (default 5)
   s.phase = 'countdown';
   const countdownSec = Number(process.env.COUNTDOWN_SECONDS || 5);
   const durationMs = countdownSec * 1000;
@@ -298,20 +371,48 @@ export async function start(code) {
 
   clearTimeout(s.timer);
   s.timer = setTimeout(() => {
-    showQuestion(s, 0);
+    if (s.phase !== 'countdown') return;
+    // If questions are categorized, enter Category 1 transition first; otherwise show Q1 directly
+    if (s.questions[0]?.category) {
+      showCategoryTransition(s, 0);
+    } else {
+      showQuestion(s, 0);
+    }
   }, durationMs);
 }
 
 export async function next(code) {
   const s = get(code);
+
+  // Host skipping category_transition wait -> jump straight into pending first question of that category
+  if (s.phase === 'category_transition') {
+    const targetIndex = s.pendingQuestionIndex;
+    if (targetIndex == null || targetIndex >= s.questions.length) {
+      throw new Error('No pending question for category transition');
+    }
+    clearTimeout(s.timer);
+    s.timer = null;
+    showQuestion(s, targetIndex);
+    return;
+  }
+
   if (s.phase !== 'result') throw new Error('Wait for the current question to end');
 
   clearTimeout(s.autoTimer);
   s.autoTimer = null;
   s.nextAt = null;
 
-  if (s.index + 1 < s.questions.length) {
-    showQuestion(s, s.index + 1);
+  const nextIndex = s.index + 1;
+  if (nextIndex < s.questions.length) {
+    const currentCatId = s.questions[s.index]?.category?.id ?? null;
+    const nextCatId = s.questions[nextIndex]?.category?.id ?? null;
+
+    // Entering a new category -> synchronized category_transition phase
+    if (nextCatId !== null && nextCatId !== currentCatId) {
+      showCategoryTransition(s, nextIndex);
+    } else {
+      showQuestion(s, nextIndex);
+    }
   } else {
     await finish(s);
   }
@@ -322,7 +423,40 @@ export async function endNow(code) {
   if (s.phase === 'question') await endQuestion(s);
 }
 
+export async function endQuiz(code) {
+  const s = get(code);
+  if (s.phase === 'finished') return;
+  await finish(s);
+}
+
 /* ---------- the state machine ---------- */
+function showCategoryTransition(s, questionIndex) {
+  clearTimeout(s.timer);
+  clearTimeout(s.autoTimer);
+  s.autoTimer = null;
+  s.nextAt = null;
+
+  const q = s.questions[questionIndex];
+  const transitionSec =
+    s.categoryTransitionSeconds ??
+    Number(process.env.CATEGORY_TRANSITION_SECONDS || 8);
+  const durationMs = transitionSec * 1000;
+  const now = Date.now();
+
+  s.phase = 'category_transition';
+  s.pendingQuestionIndex = questionIndex;
+  s.currentCategory = q.category;
+  s.transitionEndsAt = now + durationMs;
+
+  io.to(`s:${s.code}`).emit('session:category_transition', transitionPayload(s));
+
+  s.timer = setTimeout(() => {
+    if (s.phase === 'category_transition' && s.pendingQuestionIndex === questionIndex) {
+      showQuestion(s, questionIndex);
+    }
+  }, durationMs);
+}
+
 function showQuestion(s, i) {
   clearTimeout(s.timer);
   clearTimeout(s.autoTimer);
@@ -330,6 +464,9 @@ function showQuestion(s, i) {
   s.nextAt = null;
 
   s.index = i;
+  s.pendingQuestionIndex = null;
+  s.transitionEndsAt = null;
+  s.currentCategory = s.questions[i].category;
   s.phase = 'question';
   s.currentAnswers = new Map(); // playerId -> { answer, changedAt }
   const limitMs = s.questions[i].limitSec * 1000;
@@ -339,7 +476,11 @@ function showQuestion(s, i) {
   io.to(`s:${s.code}`).emit('question:show', publicQuestion(s));
   io.to(`a:${s.code}`).emit('answers:count', { answered: 0, total: s.players.size });
 
-  s.timer = setTimeout(() => endQuestion(s), limitMs); // server owns the clock
+  s.timer = setTimeout(() => {
+    if (s.phase === 'question' && s.index === i) {
+      endQuestion(s);
+    }
+  }, limitMs); // server owns the clock
 }
 
 export async function submitAnswer(code, playerId, answer) {
@@ -348,7 +489,6 @@ export async function submitAnswer(code, playerId, answer) {
   if (!p) throw new Error('Not in this session');
   if (s.phase !== 'question' || Date.now() > s.endsAt) throw new Error('Time is up');
 
-  // B5. Changeable answers: empty array or empty string clears it
   const isEmpty =
     answer === null ||
     answer === undefined ||
@@ -361,7 +501,6 @@ export async function submitAnswer(code, playerId, answer) {
     s.currentAnswers.set(playerId, { answer, changedAt: Date.now() });
   }
 
-  // answers:count counts non-empty selections
   io.to(`a:${s.code}`).emit('answers:count', {
     answered: s.currentAnswers.size,
     total: s.players.size,
@@ -373,24 +512,22 @@ export async function submitAnswer(code, playerId, answer) {
 async function endQuestion(s) {
   if (s.phase !== 'question') return;
   clearTimeout(s.timer);
+  s.timer = null;
   s.phase = 'result';
 
   const q = s.questions[s.index];
   const limitMs = q.limitSec * 1000;
 
-  // B5: score everyone once, update totals, and bulk-write one answers row per player
   const answersRows = [];
   const finalAnsweredMap = new Map();
 
   for (const p of s.players.values()) {
     const entry = s.currentAnswers?.get(p.id);
     if (!entry) {
-      // blank means answered = 0, points = 0, response_ms = full limit
       p.timeMs += limitMs;
       p.last = { answered: false, correct: false, points: 0, responseMs: limitMs, answer: null };
       answersRows.push([p.id, q.id, null, 0, 0, 0, limitMs]);
     } else {
-      // answered means response_ms = time from question start to the last change
       const responseMs = Math.min(Math.max(0, entry.changedAt - s.startedAt), limitMs);
       const correct = isCorrect(q, entry.answer);
       const points = calcPoints(q, correct);
@@ -411,7 +548,6 @@ async function endQuestion(s) {
     }
   }
 
-  // bar chart data
   const counts = {};
   if (q.type === 'text') {
     counts.correct = [...finalAnsweredMap.values()].filter((a) => a.correct).length;
@@ -437,12 +573,20 @@ async function endQuestion(s) {
     s.nextAt = null;
   }
 
+  const nextQ = s.questions[s.index + 1];
+  const isCategoryLast =
+    Boolean(q.category) && (!nextQ || nextQ.category?.id !== q.category.id);
+
   s.lastResult = {
     questionId: q.id,
     index: s.index,
     total: s.questions.length,
     text: q.text,
     type: q.type,
+    category: q.category,
+    categoryPosition: q.categoryPosition,
+    categoryTotal: q.categoryTotal,
+    isCategoryLast,
     options: q.options,
     counts,
     correctAnswer: q.correct, // revealed only now
@@ -478,7 +622,6 @@ async function endQuestion(s) {
     }
   }
 
-  // B8. Auto advance if configured
   if (autoAdvanceSeconds > 0) {
     clearTimeout(s.autoTimer);
     s.autoTimer = setTimeout(async () => {
@@ -495,8 +638,11 @@ async function finish(s) {
   s.phase = 'finished';
   clearTimeout(s.timer);
   clearTimeout(s.autoTimer);
+  s.timer = null;
   s.autoTimer = null;
   s.nextAt = null;
+  s.pendingQuestionIndex = null;
+  s.transitionEndsAt = null;
 
   const ranked = [...s.players.values()].sort(
     (a, b) => b.total - a.total || a.timeMs - b.timeMs

@@ -7,8 +7,16 @@ let phase = 'lobby';
 
 admin.on('lobby:update', (d) => console.log('players:', d.players.join(', ')));
 admin.on('session:countdown', (d) => { phase = 'countdown'; console.log('COUNTDOWN startsAt:', d.startsAt); });
+admin.on('session:category_transition', (d) => {
+  phase = 'category_transition';
+  console.log(`\nCATEGORY ${d.category?.position}/${d.category?.totalCategories}: ${d.category?.title} (${d.durationSec}s) -> press Enter to skip`);
+});
 admin.on('answers:count', (d) => console.log(`answered ${d.answered}/${d.total}`));
-admin.on('question:show', (q) => { phase = 'question'; console.log(`\nQ${q.index + 1}: ${q.text}`); });
+admin.on('question:show', (q) => {
+  phase = 'question';
+  const catPrefix = q.category ? `[Cat ${q.category.position} Q${q.categoryPosition}/${q.categoryTotal}] ` : '';
+  console.log(`\n${catPrefix}Q${q.index + 1}/${q.total}: ${q.text}`);
+});
 admin.on('question:result', (r) => {
   phase = 'result';
   console.log('RESULT counts:', r.counts, '\n-> press Enter for next');

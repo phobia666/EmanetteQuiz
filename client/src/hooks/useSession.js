@@ -59,6 +59,18 @@ function fromSnapshot(snap) {
     };
   }
 
+  if (snap.phase === 'category_transition') {
+    const offset = snap.categoryTransition?.serverNow
+      ? snap.categoryTransition.serverNow - Date.now()
+      : 0;
+    return {
+      phase: 'category_transition',
+      quiz: snap.quiz,
+      category: snap.category || snap.categoryTransition?.category || null,
+      categoryTransition: { ...snap.categoryTransition, offset },
+    };
+  }
+
   if (snap.phase === 'question') {
     const offset = snap.question?.serverNow ? snap.question.serverNow - Date.now() : 0;
     return {
@@ -150,11 +162,22 @@ export function useSession(code) {
       }));
     };
 
+    const onCategoryTransition = (data) => {
+      const offset = data.serverNow - Date.now();
+      setState((s) => ({
+        phase: 'category_transition',
+        quiz: s.quiz,
+        category: data.category,
+        categoryTransition: { ...data, offset },
+      }));
+    };
+
     const onQuestion = (q) => {
       const offset = q.serverNow - Date.now();
       setState((s) => ({
         phase: 'question',
         quiz: s.quiz,
+        category: q.category || s.category,
         question: { ...q, offset },
         answered: false,
         currentAnswer: null,
@@ -166,6 +189,7 @@ export function useSession(code) {
       setState((s) => ({
         phase: 'result',
         quiz: s.quiz,
+        category: r.category || s.category,
         result: { ...r, offset },
       }));
     };
@@ -177,6 +201,7 @@ export function useSession(code) {
     socket.on('connect', rejoin);
     socket.on('lobby:count', onLobbyCount);
     socket.on('session:countdown', onCountdown);
+    socket.on('session:category_transition', onCategoryTransition);
     socket.on('question:show', onQuestion);
     socket.on('question:result', onResult);
     socket.on('session:finished', onFinished);
@@ -190,6 +215,7 @@ export function useSession(code) {
       socket.off('connect', rejoin);
       socket.off('lobby:count', onLobbyCount);
       socket.off('session:countdown', onCountdown);
+      socket.off('session:category_transition', onCategoryTransition);
       socket.off('question:show', onQuestion);
       socket.off('question:result', onResult);
       socket.off('session:finished', onFinished);
