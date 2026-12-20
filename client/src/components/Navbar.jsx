@@ -10,7 +10,7 @@ export default function Navbar() {
         {/* Logo */}
         <Link to="/" className="flex items-center gap-3 group">
           <img
-          src="/public/images/icon.svg"
+          src="/images/icon.svg"
           alt="PhobiaQUIZ"
           className="w-8 h-8 rounded-lg object-contain transition-transform group-hover:scale-105"
           />
