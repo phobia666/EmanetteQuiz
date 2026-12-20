@@ -5,7 +5,8 @@ import Navbar from '../components/Navbar';
 import PolyDecoration from '../components/PolyDecoration';
 
 export default function ParticipantDashboard() {
-  const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+  const SERVER_URL = import.meta.env.VITE_SERVER_URL ||
+    (import.meta.env.PROD ? window.location.origin : 'http://localhost:4000');
   const navigate = useNavigate();
 
   const [participant, setParticipant] = useState(null);
@@ -55,7 +56,7 @@ export default function ParticipantDashboard() {
     if (!participant) return;
 
     const emitOnline = () => {
-      socket.emit('participant:online', () => {});
+      socket.emit('participant:online', () => { });
     };
 
     socket.on('connect', emitOnline);
@@ -67,7 +68,7 @@ export default function ParticipantDashboard() {
 
     const heartbeatTimer = setInterval(() => {
       if (socket.connected) {
-        socket.emit('participant:heartbeat', () => {});
+        socket.emit('participant:heartbeat', () => { });
       }
     }, 20000);
 
@@ -186,11 +187,10 @@ export default function ParticipantDashboard() {
               <article
                 key={art.quizId}
                 onClick={() => setSelectedQuizId(art.quizId)}
-                className={`group bg-white rounded-[20px] overflow-hidden border transition-all duration-300 flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.05)] hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(11,124,104,0.12)] ${
-                  isSelected
+                className={`group bg-white rounded-[20px] overflow-hidden border transition-all duration-300 flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.05)] hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(11,124,104,0.12)] ${isSelected
                     ? 'border-[#26BA9A] ring-2 ring-[#26BA9A]/30'
                     : 'border-slate-100/90'
-                }`}
+                  }`}
               >
                 <div>
                   {/* Topic-Specific Image */}
@@ -258,11 +258,10 @@ export default function ParticipantDashboard() {
                         setSelectedQuizId(art.quizId);
                         navigate(`/quiz/${art.quizId}`);
                       }}
-                      className={`w-full min-h-[46px] font-semibold text-sm rounded-xl py-2.5 transition-colors shadow-sm cursor-pointer ${
-                        isInProgress
+                      className={`w-full min-h-[46px] font-semibold text-sm rounded-xl py-2.5 transition-colors shadow-sm cursor-pointer ${isInProgress
                           ? 'bg-[#26BA9A] hover:bg-[#1fa487] text-white'
                           : 'bg-[#0B7C68] hover:bg-[#096655] text-white'
-                      }`}
+                        }`}
                     >
                       {isInProgress ? 'Resume Quiz' : 'Start Quiz'}
                     </button>

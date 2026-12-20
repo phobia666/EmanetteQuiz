@@ -4,7 +4,8 @@ import Navbar from '../components/Navbar';
 import PolyDecoration from '../components/PolyDecoration';
 
 export default function ParticipantAuth() {
-  const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+  const SERVER_URL = import.meta.env.VITE_SERVER_URL ||
+    (import.meta.env.PROD ? window.location.origin : 'http://localhost:4000');
   const navigate = useNavigate();
 
   const [checking, setChecking] = useState(true);

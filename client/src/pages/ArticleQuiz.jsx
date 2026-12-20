@@ -11,7 +11,8 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export default function ArticleQuiz() {
   const { quizId } = useParams();
   const navigate = useNavigate();
-  const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+  const SERVER_URL = import.meta.env.VITE_SERVER_URL ||
+    (import.meta.env.PROD ? window.location.origin : 'http://localhost:4000');
   const fullscreen = useFullscreen();
 
   const [phase, setPhase] = useState('loading'); // loading | ready | question | completed | error
@@ -139,13 +140,13 @@ export default function ArticleQuiz() {
   // Keep online presence active while inside the quiz runner
   useEffect(() => {
     if (!participant) return;
-    const emitOnline = () => socket.emit('participant:online', () => {});
+    const emitOnline = () => socket.emit('participant:online', () => { });
     socket.on('connect', emitOnline);
     if (socket.connected) emitOnline();
     else socket.connect();
 
     const hb = setInterval(() => {
-      if (socket.connected) socket.emit('participant:heartbeat', () => {});
+      if (socket.connected) socket.emit('participant:heartbeat', () => { });
     }, 20000);
 
     return () => {
@@ -618,9 +619,8 @@ export default function ArticleQuiz() {
             {Array.from({ length: totalCount }).map((_, i) => (
               <div
                 key={i}
-                className={`h-1.5 flex-1 rounded-full transition-colors ${
-                  i <= currentIndex ? 'bg-[#0B7C68]' : 'bg-[#C9DAD4]'
-                }`}
+                className={`h-1.5 flex-1 rounded-full transition-colors ${i <= currentIndex ? 'bg-[#0B7C68]' : 'bg-[#C9DAD4]'
+                  }`}
               />
             ))}
           </div>
@@ -641,9 +641,8 @@ export default function ArticleQuiz() {
               cx="30"
               cy="30"
               r={timerRadius}
-              className={`transition-all duration-100 ease-linear ${
-                timer.isWarning || timer.isEnded ? 'stroke-[#EF4444]' : 'stroke-[#26BA9A]'
-              }`}
+              className={`transition-all duration-100 ease-linear ${timer.isWarning || timer.isEnded ? 'stroke-[#EF4444]' : 'stroke-[#26BA9A]'
+                }`}
               strokeWidth="4.5"
               strokeDasharray={timerCircumference}
               strokeDashoffset={timerStrokeDashoffset}
@@ -652,9 +651,8 @@ export default function ArticleQuiz() {
             />
           </svg>
           <span
-            className={`absolute font-bold text-lg sm:text-xl ${
-              timer.isWarning || timer.isEnded ? 'text-[#EF4444]' : 'text-[#0F9579]'
-            }`}
+            className={`absolute font-bold text-lg sm:text-xl ${timer.isWarning || timer.isEnded ? 'text-[#EF4444]' : 'text-[#0F9579]'
+              }`}
           >
             {Math.max(0, timer.secondsDisplay)}
           </span>
@@ -690,19 +688,17 @@ export default function ArticleQuiz() {
                   type="button"
                   disabled={isLocked}
                   onClick={() => handleSelectOption(opt.id)}
-                  className={`min-h-[56px] py-3.5 px-4 rounded-xl text-left flex items-center justify-between border transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-70 ${
-                    isSelected
+                  className={`min-h-[56px] py-3.5 px-4 rounded-xl text-left flex items-center justify-between border transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-70 ${isSelected
                       ? 'bg-[#E2F3ED] border-[#32907E] border-2 shadow-sm'
                       : 'bg-white border-[#7B968F] hover:border-[#32907E]/70 hover:bg-slate-50/50'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 pr-2">
                     <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 ${
-                        isSelected
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 ${isSelected
                           ? 'bg-[#0B7C68] text-white'
                           : 'bg-[#EEF4F2] text-[#3F534D]'
-                      }`}
+                        }`}
                     >
                       {letter}
                     </div>

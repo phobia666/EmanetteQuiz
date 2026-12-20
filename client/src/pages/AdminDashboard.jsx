@@ -5,7 +5,8 @@ import Navbar from '../components/Navbar';
 import PolyDecoration from '../components/PolyDecoration';
 
 export default function AdminDashboard() {
-  const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+  const SERVER_URL = import.meta.env.VITE_SERVER_URL ||
+    (import.meta.env.PROD ? window.location.origin : 'http://localhost:4000');
   const navigate = useNavigate();
 
   const [authChecked, setAuthChecked] = useState(false);
@@ -331,22 +332,20 @@ export default function AdminDashboard() {
           <button
             type="button"
             onClick={() => setActiveTab('leaderboards')}
-            className={`px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors cursor-pointer ${
-              activeTab === 'leaderboards'
+            className={`px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'leaderboards'
                 ? 'bg-[#0B7C68] text-white shadow-sm'
                 : 'bg-white text-[#3F534D] border border-slate-200 hover:border-[#0B7C68]'
-            }`}
+              }`}
           >
             8 Article Leaderboards
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('participants')}
-            className={`px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors cursor-pointer ${
-              activeTab === 'participants'
+            className={`px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'participants'
                 ? 'bg-[#0B7C68] text-white shadow-sm'
                 : 'bg-white text-[#3F534D] border border-slate-200 hover:border-[#0B7C68]'
-            }`}
+              }`}
           >
             Participant Management ({participants.length})
           </button>
@@ -363,11 +362,10 @@ export default function AdminDashboard() {
                     key={lb.quizId}
                     type="button"
                     onClick={() => setSelectedQuizId(lb.quizId)}
-                    className={`p-3 rounded-xl text-left border transition-all cursor-pointer ${
-                      isSelected
+                    className={`p-3 rounded-xl text-left border transition-all cursor-pointer ${isSelected
                         ? 'bg-[#0B7C68] text-white border-[#0B7C68] shadow-sm'
                         : 'bg-white text-[#0E201A] border-slate-200 hover:border-[#26BA9A]'
-                    }`}
+                      }`}
                   >
                     <div className="text-[11px] font-bold uppercase opacity-80">
                       Article {String(lb.articleNumber).padStart(2, '0')}
@@ -628,19 +626,18 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <span
-                    className={`text-xs font-semibold px-3 py-1 rounded-full self-start sm:self-center shrink-0 ${
-                      as.status === 'completed'
+                    className={`text-xs font-semibold px-3 py-1 rounded-full self-start sm:self-center shrink-0 ${as.status === 'completed'
                         ? 'bg-[#E2F3ED] text-[#0B7C68]'
                         : as.status === 'in_progress'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-200 text-slate-600'
-                    }`}
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
                   >
                     {as.status === 'completed'
                       ? 'Completed'
                       : as.status === 'in_progress'
-                      ? 'In Progress'
-                      : 'Available'}
+                        ? 'In Progress'
+                        : 'Available'}
                   </span>
                 </div>
               ))}
