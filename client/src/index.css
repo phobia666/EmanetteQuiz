@@ -67,3 +67,9 @@ html, body {
 .animate-fade-in-up {
   animation: fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@media print {
+  .quiz-protected {
+    display: none !important;
+  }
+}

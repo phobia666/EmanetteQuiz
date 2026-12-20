@@ -8,7 +8,6 @@ import assert from 'assert';
 import { adminRouter } from './src/routes/admin.js';
 import { registerSockets } from './src/sockets/handlers.js';
 import { _resetAdminLockForTest } from './src/services/adminAuth.js';
-import * as engine from './src/services/sessionEngine.js';
 import { pool } from './src/db.js';
 
 process.env.ADMIN_PASSWORD = 'test-secret-password';
@@ -38,7 +37,6 @@ function extractCookie(res) {
 
 async function run() {
   _resetAdminLockForTest();
-  const { code } = await engine.createSession(1);
 
   // 1. Incorrect password
   const badLogin = await fetch(`${BASE}/api/admin/login`, {
@@ -50,20 +48,14 @@ async function run() {
   assert.strictEqual(extractCookie(badLogin), '', 'No cookie on failed login');
 
   // Unauthenticated REST check
-  const unauthSessions = await fetch(`${BASE}/api/admin/sessions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ quizId: 1 }),
-  });
-  assert.strictEqual(unauthSessions.status, 401, 'Unauthenticated REST must return 401');
+  const unauthLb = await fetch(`${BASE}/api/admin/leaderboards`);
+  assert.strictEqual(unauthLb.status, 401, 'Unauthenticated REST must return 401');
 
-  // 2. Direct Socket.io events without authentication
+  // 2. Direct Socket.io admin:subscribe without authentication
   const unauthSocket = ioc(BASE);
   await new Promise((r) => unauthSocket.on('connect', r));
-  for (const ev of ['admin:join', 'admin:start', 'admin:next', 'admin:skipTransition', 'admin:endQuestion']) {
-    const res = await new Promise((r) => unauthSocket.emit(ev, { code }, r));
-    assert.strictEqual(res.ok, false, `Unauthenticated ${ev} must be rejected`);
-  }
+  const unauthSub = await new Promise((r) => unauthSocket.emit('admin:subscribe', r));
+  assert.strictEqual(unauthSub.ok, false, 'Unauthenticated admin:subscribe must be rejected');
   unauthSocket.disconnect();
 
   // 3. Correct password -> acquires exclusive lock + HTTP-only cookie
@@ -78,7 +70,6 @@ async function run() {
   assert(rawSetCookie.includes('SameSite=Lax'), 'Cookie must have SameSite');
   const adminCookie = extractCookie(goodLogin);
 
-  // Validate /api/admin/me
   const meRes = await fetch(`${BASE}/api/admin/me`, { headers: { Cookie: adminCookie } });
   assert.strictEqual(meRes.status, 200);
   const meData = await meRes.json();
@@ -92,24 +83,22 @@ async function run() {
   });
   assert.strictEqual(dupLogin.status, 409, 'Duplicate admin login must be rejected with 409');
 
-  // 5. Second browser attempting Socket.io admin:join with forged cookie must fail
+  // 5. Second browser attempting Socket.io admin:subscribe with forged cookie must fail
   const rogueSocket = ioc(BASE, { extraHeaders: { cookie: 'lq_admin_session=forged.token' } });
   await new Promise((r) => rogueSocket.on('connect', r));
-  const rogueJoin = await new Promise((r) => rogueSocket.emit('admin:join', { code }, r));
-  assert.strictEqual(rogueJoin.ok, false, 'Forged cookie socket admin:join must fail');
+  const rogueSub = await new Promise((r) => rogueSocket.emit('admin:subscribe', r));
+  assert.strictEqual(rogueSub.ok, false, 'Forged cookie socket admin:subscribe must fail');
   rogueSocket.disconnect();
 
   // 6. Original admin connects socket, disconnects unexpectedly, and reconnects within grace period
   let adminSocket = ioc(BASE, { extraHeaders: { cookie: adminCookie } });
   await new Promise((r) => adminSocket.on('connect', r));
-  const joinRes1 = await new Promise((r) => adminSocket.emit('admin:join', { code }, r));
-  assert.strictEqual(joinRes1.ok, true, 'Authenticated admin must join socket');
+  const subRes1 = await new Promise((r) => adminSocket.emit('admin:subscribe', r));
+  assert.strictEqual(subRes1.ok, true, 'Authenticated admin must subscribe');
 
-  // Unexpected disconnect -> starts 2s grace period
   adminSocket.disconnect();
   await new Promise((r) => setTimeout(r, 300));
 
-  // During grace period, another login must STILL be rejected
   const duringGraceLogin = await fetch(`${BASE}/api/admin/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -117,11 +106,10 @@ async function run() {
   });
   assert.strictEqual(duringGraceLogin.status, 409, 'Lock must remain held during grace period');
 
-  // Original admin reconnects with same cookie
   adminSocket = ioc(BASE, { extraHeaders: { cookie: adminCookie } });
   await new Promise((r) => adminSocket.on('connect', r));
-  const rejoinRes = await new Promise((r) => adminSocket.emit('admin:join', { code }, r));
-  assert.strictEqual(rejoinRes.ok, true, 'Original admin must reconnect seamlessly');
+  const resubRes = await new Promise((r) => adminSocket.emit('admin:subscribe', r));
+  assert.strictEqual(resubRes.ok, true, 'Original admin must reconnect seamlessly');
 
   // 7. Admin logout releases the lock & disconnects socket
   const logoutRes = await fetch(`${BASE}/api/admin/logout`, {
@@ -143,21 +131,11 @@ async function run() {
   assert.strictEqual(shortLogin.status, 200, 'New login must succeed after logout released lock');
   const shortCookie = extractCookie(shortLogin);
 
-  const shortSocket = ioc(BASE, { extraHeaders: { cookie: shortCookie } });
-  await new Promise((r) => shortSocket.on('connect', r));
-  const shortJoin = await new Promise((r) => shortSocket.emit('admin:join', { code }, r));
-  assert.strictEqual(shortJoin.ok, true);
-
-  // Wait > 1.1s for session to expire
   await new Promise((r) => setTimeout(r, 1200));
 
   const expiredMe = await fetch(`${BASE}/api/admin/me`, { headers: { Cookie: shortCookie } });
   assert.strictEqual(expiredMe.status, 401, 'Expired session must return 401');
 
-  const expiredStart = await new Promise((r) => shortSocket.emit('admin:start', r));
-  assert.strictEqual(expiredStart.ok, false, 'Expired session socket cannot invoke admin:start');
-
-  shortSocket.disconnect();
   io.close();
   server.close();
   await pool.end();

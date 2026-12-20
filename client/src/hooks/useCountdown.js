@@ -31,7 +31,7 @@ export function useCountdown(targetTimestamp, offset = 0, totalDurationSec = 10)
       }
     };
 
-    requestRef.current = requestAnimationFrame(update);
+    update();
 
     return () => {
       if (requestRef.current) {
@@ -40,15 +40,21 @@ export function useCountdown(targetTimestamp, offset = 0, totalDurationSec = 10)
     };
   }, [targetTimestamp, offset]);
 
-  const remainingSec = timeLeftMs / 1000;
+  // Prevent stale 0ms on the first render when targetTimestamp transitions from null -> future timestamp
+  const instantDiff = targetTimestamp
+    ? Math.max(0, targetTimestamp - (Date.now() + offset))
+    : 0;
+  const effectiveMs = targetTimestamp && timeLeftMs === 0 && instantDiff > 0 ? instantDiff : timeLeftMs;
+
+  const remainingSec = effectiveMs / 1000;
   const secondsDisplay = Math.ceil(remainingSec);
   const totalMs = (totalDurationSec || 10) * 1000;
-  const progressRatio = totalMs > 0 ? Math.min(1, Math.max(0, timeLeftMs / totalMs)) : 0;
+  const progressRatio = totalMs > 0 ? Math.min(1, Math.max(0, effectiveMs / totalMs)) : 0;
   const isWarning = remainingSec <= 3 && remainingSec > 0;
-  const isEnded = timeLeftMs <= 0;
+  const isEnded = Boolean(targetTimestamp) && effectiveMs <= 0;
 
   return {
-    timeLeftMs,
+    timeLeftMs: effectiveMs,
     remainingSec,
     secondsDisplay,
     progressRatio,
@@ -56,4 +62,3 @@ export function useCountdown(targetTimestamp, offset = 0, totalDurationSec = 10)
     isEnded,
   };
 }
-
