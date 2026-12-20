@@ -9,9 +9,11 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto flex items-center justify-between">
         {/* Logo */}
         <Link to="/" className="flex items-center gap-3 group">
-          <div className="w-8 h-8 rounded-lg bg-[#26BA9A] flex items-center justify-center text-white font-bold text-base shadow-sm transition-transform group-hover:scale-105">
-            Q
-          </div>
+          <img
+          src="../../public/images/icon.svg"
+          alt="PhobiaQUIZ"
+          className="w-8 h-8 rounded-lg object-contain transition-transform group-hover:scale-105"
+          />
           <span className="text-xl font-bold text-[#0E201A] tracking-tight">
             phobiaQUIZ
           </span>
